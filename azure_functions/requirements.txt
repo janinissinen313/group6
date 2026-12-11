@@ -1,0 +1,7 @@
+# Dependencies for the azure_backend Azure Function app.
+# Azure Functions Python programming model v2 (decorators in azure_backend.py).
+azure-functions>=2.8.0,<3.0.0
+# ODBC access to Azure SQL Database (install "ODBC Driver 18 for SQL Server"
+# on the Function App: WEBSITE_RUN_FROM_PACKAGE Linux images include it via
+# the "SqlDs" site extension, or apt package msodbcsql18).
+pyodbc>=5.0.1,<6.0.0

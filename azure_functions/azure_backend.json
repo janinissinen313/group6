@@ -1,0 +1,152 @@
+{
+  "_comment": "Suggested configuration for the azure_backend Azure Function App (Python v2 programming model). Bindings are declared with decorators in azure_backend.py; this file documents the matching deployment configuration.",
+  "functionApp": {
+    "name": "azure-backend-functions",
+    "runtime": "python",
+    "pythonVersion": "3.11",
+    "os": "linux",
+    "hostJson": {
+      "version": "2.0",
+      "extensionBundle": {
+        "id": "Microsoft.Azure.Functions.ExtensionBundle",
+        "version": "[4.*, 5.0.0)"
+      },
+      "extensions": {
+        "eventHubs": {
+          "batchCheckpointFrequency": 1,
+          "eventProcessorOptions": {
+            "maxBatchSize": 16,
+            "prefetchBatchCount": 16
+          }
+        }
+      }
+    }
+  },
+  "functions": [
+    {
+      "name": "SensorDataIngestor",
+      "trigger": "eventHubTrigger",
+      "description": "Receives telemetry from the Azure IoT Hub built-in Event Hub compatible endpoint and inserts it into dbo.SensorData in Azure SQL.",
+      "eventHubName": "events",
+      "connection": "IOTHUB_EVENTHUB_CONNECTION_STRING",
+      "consumerGroup": "$default",
+      "cardinality": "one",
+      "dataType": "binary"
+    },
+    {
+      "name": "SensorsLatest",
+      "trigger": "httpTrigger",
+      "methods": ["GET", "OPTIONS"],
+      "route": "sensors/latest",
+      "authLevel": "anonymous",
+      "description": "GET /api/sensors/latest[?device_id=] - latest reading per device. Requires Entra ID sign-in (Easy Auth)."
+    },
+    {
+      "name": "SensorsHistory",
+      "trigger": "httpTrigger",
+      "methods": ["GET", "OPTIONS"],
+      "route": "sensors/history",
+      "authLevel": "anonymous",
+      "description": "GET /api/sensors/history[?device_id=&start=&end=&limit=] - newest first, limit capped at 1000. Requires Entra ID sign-in (Easy Auth)."
+    },
+    {
+      "name": "SensorsDevices",
+      "trigger": "httpTrigger",
+      "methods": ["GET", "OPTIONS"],
+      "route": "sensors/devices",
+      "authLevel": "anonymous",
+      "description": "GET /api/sensors/devices - distinct device ids with stored data. Requires Entra ID sign-in (Easy Auth)."
+    },
+    {
+      "name": "Health",
+      "trigger": "httpTrigger",
+      "methods": ["GET", "OPTIONS"],
+      "route": "health",
+      "authLevel": "anonymous",
+      "description": "GET /api/health - unauthenticated liveness probe."
+    }
+  ],
+  "http": {
+    "routePrefix": "api"
+  },
+  "appSettings": {
+    "FUNCTIONS_WORKER_RUNTIME": "python",
+    "FUNCTIONS_EXTENSION_VERSION": "~4",
+    "IOTHUB_EVENTHUB_CONNECTION_STRING": "Endpoint=sb://<iothub-name>.azure-devices.net/;SharedAccessKeyName=service;SharedAccessKey=<primary-service-key>;EntityPath=events",
+    "SQL_CONNECTION_STRING": "Driver={ODBC Driver 18 for SQL Server};SERVER=tcp:<sql-server>.database.windows.net,1433;DATABASE=HomeSensors;Authentication=ActiveDirectoryDefault;Encrypt=True;TrustServerCertificate=False;Connection Timeout=30",
+    "SQL_SERVER": "<sql-server>.database.windows.net",
+    "SQL_DATABASE": "HomeSensors",
+    "SQL_AUTHENTICATION": "ActiveDirectoryDefault",
+    "REQUIRE_ENTRA_AUTH": "true",
+    "ALLOWED_ORIGINS": "https://<frontend-app>.azurewebsites.net"
+  },
+  "appSettingsNotes": {
+    "IOTHUB_EVENTHUB_CONNECTION_STRING": "IoT Hub -> Built-in endpoints -> Event Hub compatible endpoint. Create a shared access policy with the Service connect permission (never use the device-bound policy here).",
+    "SQL_CONNECTION_STRING": "Preferred for production: keep Authentication=ActiveDirectoryDefault and assign the Function App a system-assigned managed identity that is created as an Entra ID user in Azure SQL with db_datareader/db_datawriter rights on the HomeSensors database. For quick testing only, omit SQL_CONNECTION_STRING and set SQL_SERVER, SQL_DATABASE, SQL_USER and SQL_PASSWORD with SQL_AUTHENTICATION=SQL.",
+    "REQUIRE_ENTRA_AUTH": "Set to false only for local development. In production the App Service login below enforces Entra ID; this setting adds an application-level check of the injected principal header.",
+    "ALLOWED_ORIGINS": "Origin of the frontend application used for CORS."
+  },
+  "microsoftEntraIdAuthentication": {
+    "description": "Frontend data access is protected with Microsoft Entra ID via App Service Authentication (Easy Auth) on the Function App. The frontend signs in through this flow (or MSAL + the same app registration) and every data request must carry the validated identity; azure_backend.py returns 401 when the X-MS-CLIENT-PRINCIPAL header is absent.",
+    "appServiceAuthSettings": {
+      "enabled": true,
+      "login": {
+        "retentionRules": ["LoginPage"]
+      },
+      "httpSettings": {
+        "requireHttps": true,
+        "allowedOrigins": ["https://<frontend-app>.azurewebsites.net"]
+      },
+      "identityProviders": {
+        "azureActiveDirectory": {
+          "enabled": true,
+          "registrationSettings": {
+            "openIdIssuer": "https://login.microsoftonline.com/<tenant-id>/v2.0",
+            "clientIdSettingName": "MICROSOFT_PROVIDER_AUTHENTICATION_ID",
+            "clientSecretSettingName": "MICROSOFT_PROVIDER_AUTHENTICATION_SECRET"
+          },
+          "validationRules": {
+            "defaultValidationRules": {}
+          }
+        }
+      },
+      "tokenStore": {
+        "enabled": true,
+        "tokenStoreType": "Cookie",
+        "tokenRefreshIntervalSeconds": 600
+      }
+    },
+    "appRegistration": {
+      "accountType": "SingleTenant",
+      "redirectUris": [
+        "https://<frontend-app>.azurewebsites.net/.auth/login/aad/callback",
+        "https://<function-app>.azurewebsites.net/.auth/login/aad/callback"
+      ],
+      "api": {
+        "authorizedClientApplications": ["<frontend-app-client-id>"]
+      }
+    }
+  },
+  "azureSql": {
+    "server": "<sql-server>.database.windows.net",
+    "database": "HomeSensors",
+    "schemaFile": "azure_sql/schema.sql",
+    "table": "dbo.SensorData",
+    "firewall": "Enable 'Allow Azure services and resources to access this server', or add the Function App outbound IPs / VNet integration.",
+    "managedIdentityUser": "CREATE USER [<function-app-name>] FROM EXTERNAL PROVIDER; ALTER ROLE db_datareader ADD MEMBER [<function-app-name>]; ALTER ROLE db_datawriter ADD MEMBER [<function-app-name>];"
+  },
+  "localDevelopment": {
+    "instructions": "func start in the azure_functions folder after: pip install -r requirements.txt; create local.settings.json with the app settings above (set REQUIRE_ENTRA_AUTH=false and a SQL-auth SQL_CONNECTION_STRING for local testing).",
+    "sampleTelemetryPayload": {
+      "device_id": "raspberrypi-01",
+      "temperature_c": 22.5,
+      "humidity_percent": 45.0,
+      "pressure_hpa": 1013.25,
+      "measured_at": "2026-01-01T12:00:00+00:00",
+      "source": "sensor",
+      "sensor_model": "aht20+bmp280"
+    }
+  }
+}
+
+

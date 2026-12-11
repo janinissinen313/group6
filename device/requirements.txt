@@ -1,0 +1,11 @@
+#For some reason, I could not make the framebuf library font file work with pip install.
+#The font file can be downloaded here:
+#bash: wget https://github.com/adafruit/Adafruit_CircuitPython_framebuf/raw/main/examples/font5x8.bin
+azure-iot-device>=2.13.0,<3.0.0
+adafruit-circuitpython-ahtx0
+adafruit-circuitpython-bmp280
+adafruit-circuitpython-ssd1306
+adafruit-blinka
+adafruit-blinka-displayio
+rpi-lgpio
+gpiod>=2.2.2,<3.0.0
